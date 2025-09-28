@@ -1,7 +1,7 @@
 from flask import Flask, render_template, request, jsonify
 import json
 import os
-import requests
+from dashscope import Generation  # 添加DashScope导入
 from qwen_chat import extract_legal_elements
 from legal_case_matcher import LegalCaseMatcher
 
@@ -83,8 +83,8 @@ def analyze_case():
                 'input': cleaned_input
             })
         
-        # 调用判决预测函数
-        judgment_prediction = predict_judgment(case_text)
+        # 调用判决预测函数（使用DashScope）
+        judgment_prediction = predict_judgment_with_dashscope(case_text)
         
         return jsonify({
             'elements': elements,
@@ -96,8 +96,8 @@ def analyze_case():
         return jsonify({'error': f'处理案例时发生错误: {str(e)}'}), 500
 
 
-def predict_judgment(case_text):
-    """调用本地部署的ollama模型进行判决预测
+def predict_judgment_with_dashscope(case_text):
+    """使用DashScope API进行判决预测
     
     Args:
         case_text (str): 法律案例文本
@@ -107,25 +107,42 @@ def predict_judgment(case_text):
     """
     try:
         # 构造提示词
-        prompt = f"你是一个专业的法律助手，请根据以下法律案例预测可能的判决结果：\n\n{case_text}\n\n请给出详细的判决预测："
+        prompt = f"""你是一个专业的法律助手，请根据以下法律案例预测可能的判决结果：
+
+{case_text}
+
+请给出详细的判决预测分析，包括：
+1. 案件的主要争议焦点
+2. 适用的法律依据
+3. 可能的判决结果
+4. 判决理由分析"""
+
+        messages = [
+            {'role': 'system', 'content': '你是一名经验丰富的法律专家，擅长分析案件并提供专业的判决预测。'},
+            {'role': 'user', 'content': prompt}
+        ]
         
-        # 调用ollama模型
-        response = requests.post(
-            'http://localhost:11434/api/generate',
-            json={
-                'model': 'lora-qwen-model:latest',
-                'prompt': prompt,
-                'stream': False
-            }
+        # 调用DashScope API
+        response = Generation.call(
+            api_key="sk-4144887c21f8437999f2c4b57764c8d4",
+            model="qwen-turbo",
+            messages=messages,
+            result_format="message"
         )
         
         if response.status_code == 200:
-            result = response.json()
-            return result.get('response', '无法生成判决预测')
+            return response.output.choices[0].message.content
         else:
-            return f"模型调用失败，状态码: {response.status_code}"
+            return f"模型调用失败，状态码: {response.status_code}, 错误信息: {response.message}"
+            
     except Exception as e:
         return f"调用模型时发生错误: {str(e)}"
+
+
+def predict_judgment(case_text):
+    """调用本地部署的ollama模型进行判决预测（已停用）"""
+    return "判决预测功能暂不可用，请确保Ollama服务已启动"
+
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
